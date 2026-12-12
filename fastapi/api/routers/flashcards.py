@@ -12,6 +12,7 @@ from models import Topic, Document, User, Flashcard, FlashcardProgress, TopicMas
 from schemas import ReviewRequest
 from routers.auth import get_current_user
 from services.mastery import update_mastery
+from routers.documents import complete_topic
 from fsrs import Scheduler, Card, Rating, State
 from services.voice_generation import TTS_PATH, generate_voice
 from services.document_processing import ANNOTATION
@@ -164,6 +165,11 @@ def get_flashcard(
         if (not topic_mastery.completed_flashcards):
             topic_mastery.completed_flashcards = True 
             topic_mastery.round += 1
+
+            # Flashcards are the last step of a topic without questions.
+            if (not topic.questions):
+                complete_topic(db, current_user, topic_mastery)
+
 
             db.commit()
 

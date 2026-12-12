@@ -229,6 +229,25 @@ class Document(Base):
         default="pending"
     )
 
+    # Which parts of each topic the user chose to study.
+    include_lesson: Mapped[bool] = mapped_column(
+        default=True,
+        server_default="true",
+        nullable=False
+    )
+
+    include_flashcards: Mapped[bool] = mapped_column(
+        default=True,
+        server_default="true",
+        nullable=False
+    )
+
+    include_questions: Mapped[bool] = mapped_column(
+        default=True,
+        server_default="true",
+        nullable=False
+    )
+
     # Set when the user reorders their documents. Unset documents are listed first, newest first.
     position: Mapped[int | None] = mapped_column(
         nullable=True

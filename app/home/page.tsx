@@ -18,6 +18,18 @@ type DocumentData = {
 
 const ACCEPTED_FILES = ".pdf,.docx,.txt"
 
+type Includes = {
+    lesson: boolean,
+    flashcards: boolean,
+    questions: boolean
+}
+
+const INCLUDE_OPTIONS: { key: keyof Includes, label: string }[] = [
+    { key: "lesson", label: "Lesson" },
+    { key: "flashcards", label: "Flashcards" },
+    { key: "questions", label: "Questions" }
+]
+
 //
 
 function PromptBar({
@@ -67,22 +79,73 @@ function PromptBar({
 }
 
 
+// At least one part must stay chosen, so the last one can't be turned off.
+function IncludePicker({
+    includes,
+    setIncludes,
+    className
+}: {
+    includes: Includes,
+    setIncludes: React.Dispatch<React.SetStateAction<Includes>>,
+    className?: string
+}) {
+    const chosenCount = Object.values(includes).filter(Boolean).length
+
+    return (
+        <div className={`flex flex-wrap items-center gap-2 ${className ?? ""}`}>
+            <span className="text-xs font-bold text-accent mr-1">
+                Include
+            </span>
+
+            {INCLUDE_OPTIONS.map(({ key, label }) => {
+                const chosen = includes[key]
+                const locked = chosen && chosenCount == 1
+
+                return (
+                    <button
+                        key={key}
+                        type="button"
+                        aria-pressed={chosen}
+                        disabled={locked}
+                        onClick={() => setIncludes(prev => ({ ...prev, [key]: !prev[key] }))}
+                        className={`
+                            h-8 px-3 rounded-full border text-sm font-semibold transition-colors
+                            ${chosen ? "border-primary bg-primary-soft text-primary" : "border-border text-accent hover:border-primary"}
+                            ${locked ? "cursor-not-allowed" : "cursor-pointer"}
+                        `}
+                    >
+                        {label}
+                    </button>
+                )
+            })}
+        </div>
+    )
+}
+
 function EmptyUpload(
 { 
     onUpload,
     onPromptUpload,
     prompt,
     setPrompt,
+    includes,
+    setIncludes,
     waiting
 }: { 
     onUpload: (event: React.ChangeEvent<HTMLInputElement>) => void,
     onPromptUpload: (prompt: string) => void,
     prompt: string,
     setPrompt: React.Dispatch<React.SetStateAction<string>>,
+    includes: Includes,
+    setIncludes: React.Dispatch<React.SetStateAction<Includes>>,
     waiting: boolean
 }) {
     return (
         <div className="w-full min-h-screen flex flex-col gap-5 justify-center items-center p-6 pt-24">
+            {!waiting && (
+                <IncludePicker includes={includes} setIncludes={setIncludes} className="w-full max-w-2xl" />
+            )}
+
             {/* Upload document and turn it into a course */}
             <label
                 htmlFor="file-upload"
@@ -287,6 +350,8 @@ function Create(
     onClose,
     prompt,
     setPrompt,
+    includes,
+    setIncludes,
     waiting
 } : {
     onUpload: (event: React.ChangeEvent<HTMLInputElement>) => void,
@@ -294,6 +359,8 @@ function Create(
     onClose: () => void,
     prompt: string,
     setPrompt: React.Dispatch<React.SetStateAction<string>>,
+    includes: Includes,
+    setIncludes: React.Dispatch<React.SetStateAction<Includes>>,
     waiting: boolean
 }
 ) {
@@ -303,9 +370,13 @@ function Create(
             onClick={onClose}
         >
             <div
-                className="card p-6 w-full max-w-150 flex flex-col gap-6 h-100"
+                className="card p-6 w-full max-w-150 flex flex-col gap-6 min-h-100"
                 onClick={(event) => event.stopPropagation()}
             >
+                {!waiting && (
+                    <IncludePicker includes={includes} setIncludes={setIncludes} />
+                )}
+
                 {/* Upload document and turn it into a course */}
                 <label className={`
                     rounded-2xl border-2 border-dashed border-border bg-surface/60 text-accent
@@ -370,6 +441,7 @@ export default function Home() {
     const [uploadError, setUploadError] = useState("")
     const [openCreate, setOpenCreate] = useState(false)
     const [prompt, setPrompt] = useState("")
+    const [includes, setIncludes] = useState<Includes>({ lesson: true, flashcards: true, questions: true })
     const [draggedId, setDraggedId] = useState<number>()
     const [waiting, setWaiting] = useState(false)
 
@@ -494,6 +566,9 @@ export default function Home() {
 
         const formData = new FormData()
         formData.append("file", file)
+        formData.append("include_lesson", String(includes.lesson))
+        formData.append("include_flashcards", String(includes.flashcards))
+        formData.append("include_questions", String(includes.questions))
 
         setUploadError("")
         setWaiting(true)
@@ -553,7 +628,12 @@ export default function Home() {
                         "Content-Type": "application/json"
                     },
                     "credentials": "include",
-                    "body": JSON.stringify({ user_prompt: prompt })
+                    "body": JSON.stringify({
+                        user_prompt: prompt,
+                        include_lesson: includes.lesson,
+                        include_flashcards: includes.flashcards,
+                        include_questions: includes.questions
+                    })
                 }
             )
 
@@ -586,6 +666,8 @@ export default function Home() {
                     onPromptUpload={uploadPrompt}
                     prompt={prompt}
                     setPrompt={setPrompt} 
+                    includes={includes}
+                    setIncludes={setIncludes}
                     waiting={waiting}
                 />
             ) : (
@@ -634,6 +716,8 @@ export default function Home() {
                     onClose={() => setOpenCreate(false)}
                     prompt={prompt}
                     setPrompt={setPrompt} 
+                    includes={includes}
+                    setIncludes={setIncludes}
                     waiting={waiting}
                 />
             )}

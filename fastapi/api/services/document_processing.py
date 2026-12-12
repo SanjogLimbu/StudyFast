@@ -147,7 +147,7 @@ def extract_text(file_path: Path) -> str:
 def topic_text_fields(content: dict) -> list[str]:
     texts = []
 
-    for section in content["lesson_sections"]:
+    for section in content.get("lesson_sections", []):
         texts.extend([
             section["title"],
             section["content"],
@@ -156,13 +156,13 @@ def topic_text_fields(content: dict) -> list[str]:
             *section["question"]["options"]
         ])
 
-    for flashcard in content["flashcards"]:
+    for flashcard in content.get("flashcards", []):
         texts.extend([
             flashcard["front"],
             flashcard["back"]
         ])
 
-    for question in content["question_bank"]:
+    for question in content.get("question_bank", []):
         texts.extend([
             question["question"],
             question["solution"],
@@ -383,7 +383,29 @@ def reject_mixed_scripts(content: dict):
                 "Generated content mixes annotated and bare native script."
             )
 
-def generate_topic(material: str, topic: str, outline: str, source: str) -> dict:
+# Only the parts the user chose are in the schema, so the model never writes the others.
+def topic_schema(include_lesson: bool, include_flashcards: bool, include_questions: bool) -> dict:
+    included = {
+        "lesson_sections": include_lesson,
+        "flashcards": include_flashcards,
+        "question_bank": include_questions
+    }
+
+    keys = [key for key, chosen in included.items() if chosen]
+    properties = {key: dict(TOPIC_SCHEMA["properties"][key]) for key in keys}
+
+    # Without questions the flashcards are the only way mastery is measured, so there must be some.
+    if (include_flashcards and not include_questions):
+        properties["flashcards"]["minItems"] = 4
+
+
+    return {
+        **TOPIC_SCHEMA,
+        "properties": properties,
+        "required": keys
+    }
+
+def generate_topic(material: str, topic: str, outline: str, source: str, include_lesson: bool = True, include_flashcards: bool = True, include_questions: bool = True) -> dict:
     chosen_prompt = TOPIC_TASK 
     chosen_instruct = content_generation
 
@@ -396,7 +418,28 @@ def generate_topic(material: str, topic: str, outline: str, source: str) -> dict
         outline=outline
     )
 
-    content = generate(chosen_instruct, material, task, "topic_content", TOPIC_SCHEMA)
+    names = {
+        "lesson_sections": include_lesson,
+        "flashcards": include_flashcards,
+        "question_bank": include_questions
+    }
+
+    left_out = [name for name, chosen in names.items() if not chosen]
+
+    if (left_out):
+        task += (
+            "\n\nThe learner chose to leave out: " + ", ".join(left_out) + ". "
+            "Ignore every instruction above about generating them, and return only the fields in the schema."
+        )
+
+
+    schema = topic_schema(include_lesson, include_flashcards, include_questions)
+    content = generate(chosen_instruct, material, task, "topic_content", schema)
+
+    for name in left_out:
+        content[name] = []
+
+
     reject_control_characters(content)
     reject_mixed_scripts(content)
 

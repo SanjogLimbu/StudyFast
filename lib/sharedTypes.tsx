@@ -15,7 +15,9 @@ export type LessonData = {
     name: string
     lesson: string | null
     lesson_sections: LessonSection[] | null
+    has_lesson: boolean
     has_flashcards: boolean
+    has_questions: boolean
     sections_completed: number
     read: boolean
 }

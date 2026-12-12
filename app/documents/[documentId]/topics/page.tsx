@@ -40,11 +40,13 @@ function Topic({
     index,
     isLast,
     documentId,
+    onRetry,
 }: {
     topic: TopicData,
     index: number,
     isLast: boolean,
     documentId: string,
+    onRetry: () => void,
 }) {
     const currentX = positions[index % positions.length]
     const nextX = positions[(index + 1) % positions.length]
@@ -100,6 +102,10 @@ function Topic({
                             <span className="w-4 h-4 border-2 border-border border-t-primary rounded-full animate-spin" />
                             Generating...
                         </span>
+                    ) : topic.content_status == "failed" ? (
+                        <button className="btn btn-ghost h-8 px-3 text-xs" onClick={onRetry}>
+                            Failed. Retry
+                        </button>
                     ) : (
                         <span className="flex items-center gap-2 text-accent text-xs font-bold">
                             <span className="w-4 h-4 border-2 border-border border-t-primary rounded-full animate-spin" />
@@ -168,6 +174,28 @@ export default function Home() {
         }
     }
 
+    async function retryTopic(topicId: number) {
+        try {
+            const response = await fetch(
+                `/api/documents/${documentId}/topics/${topicId}/regenerate`,
+                {
+                    method: "POST",
+                    credentials: "include"
+                }
+            )
+
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}))
+                setError(data.detail || "A server error occured.")
+            }
+        }
+        catch {
+            setError("A network error occured.")
+        }
+
+        loadDocument()
+    }
+
     return (
         <>
             <header className="
@@ -197,6 +225,7 @@ export default function Home() {
                                 index={index}
                                 isLast={index==document.topics.length-1}
                                 documentId={documentId}
+                                onRetry={() => retryTopic(topic.id)}
                             />
                         ))}
                     </div>

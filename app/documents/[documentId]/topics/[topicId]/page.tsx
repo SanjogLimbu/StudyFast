@@ -62,7 +62,7 @@ function StepBar({
                     ✕
                 </Link>
 
-                <ol className={`flex-1 grid ${steps.length == 2 ? "grid-cols-2" : "grid-cols-3"} gap-2`}>
+                <ol className={`flex-1 grid ${steps.length == 1 ? "grid-cols-1" : steps.length == 2 ? "grid-cols-2" : "grid-cols-3"} gap-2`}>
                     {steps.map((name, i) => (
                         <li key={name} aria-current={i == step ? "step" : undefined} className="flex flex-col gap-1.5 min-w-0">
                             <span className={`text-xs font-semibold truncate ${i == step ? "text-foreground" : "text-accent"}`}>
@@ -556,7 +556,7 @@ export default function Topic() {
                 else if (responseState == "complete") {
                     setCurrentCard(undefined)
                     setBreakData(undefined)
-                    setState("questions")
+                    setState(lessonData?.has_questions === false ? "complete" : "questions")
                 }
             }
             else if (response.status == 403 || response.status == 409) {
@@ -618,7 +618,7 @@ export default function Topic() {
         // The server uses the lesson when neither a flashcard nor a question is sent.
         const question = questions?.[Math.min(currentQuestion, questions.length - 1)]
 
-        const onScreen = unreadLesson ? {}
+        const onScreen = unreadLesson ? (lessonSections?.length ? { lesson_section_index: completedSections } : {})
         : currentCard ? {
             flashcard: {
                 front: currentCard.front,
@@ -676,10 +676,10 @@ export default function Topic() {
     // 0 is the lesson, 1 the flashcards, 2 the quiz and 3 a finished topic.
     const step = unreadLesson ? 0 : state == "questions" ? 2 : state == "complete" ? 3 : 1
 
-    // A topic without flashcards drops that step from the bar, so the quiz is shown as the second step.
-    const hasFlashcards = lessonData?.has_flashcards ?? true
-    const barSteps = hasFlashcards ? STEPS : STEPS.filter(name => name != "Flashcards")
-    const barStep = !hasFlashcards && step >= 2 ? step - 1 : step
+    // Steps the topic doesn't have are dropped from the bar.
+    const included = [lessonData?.has_lesson ?? true, lessonData?.has_flashcards ?? true, lessonData?.has_questions ?? true]
+    const barSteps = STEPS.filter((_, i) => included[i])
+    const barStep = step == 3 ? barSteps.length : barSteps.indexOf(STEPS[step])
 
     const progress = unreadLesson
     ? lessonSections?.length

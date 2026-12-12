@@ -187,7 +187,16 @@ def process_topic(topic_id: int):
 
         # Topics made before material was stored have none, so they use the whole document.
         material = topic.material or topic.document.text
-        content = document_processing.generate_topic(material, topic.name, outline, topic.document.source)
+        document = topic.document
+        content = document_processing.generate_topic(
+            material,
+            topic.name,
+            outline,
+            document.source,
+            document.include_lesson,
+            document.include_flashcards,
+            document.include_questions
+        )
         add_topic_content(topic, content)
 
         topic.content_status = "ready"

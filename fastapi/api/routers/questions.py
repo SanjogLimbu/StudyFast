@@ -1,15 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from sqlalchemy.dialects.postgresql import insert
-from datetime import datetime, timezone, timedelta, date
+from datetime import timedelta, date
 
 from database import get_db
-from models import User, Topic, Question, Document, TopicMastery, QuestionSession, StudyDay
+from models import User, Topic, Question, Document, TopicMastery, QuestionSession
 from schemas import UserAnswer
 from routers.auth import get_current_user
 from services.mastery import update_mastery
-from routers.documents import generate_topic_content
+from routers.documents import complete_topic
 
 import random
 
@@ -300,36 +299,7 @@ def answer_question(
     update_mastery(db, topic_mastery)
 
     if (finished):
-        # Add a new streak day to the user. Model constraints ensure uniqueness so a check is not needed.
-        db.execute(
-            insert(StudyDay)
-            .values(
-                user_id=current_user.id,
-                day=datetime.now(timezone.utc).date()
-            )
-            .on_conflict_do_nothing()
-        )
-
-
-        # Unlock the next topic if user has finished doing the question task for current topic.
-        next_topic_mastery = db.scalar(
-            select(TopicMastery)
-            .join(Topic)
-            .where(
-                TopicMastery.user_id == current_user.id,
-                Topic.document_id == topic_mastery.topic.document_id,
-                Topic.order_index == topic_mastery.topic.order_index + 1
-            )
-        )
-
-
-        if (next_topic_mastery and next_topic_mastery.status != "unlocked"):
-            next_topic_mastery.status = "unlocked"
-            next_topic = next_topic_mastery.topic
-
-            # Topics made before content was generated per topic already have theirs.
-            if (next_topic.content_status == "empty"):
-                generate_topic_content(next_topic.document_id, next_topic.id, current_user, db)
+        complete_topic(db, current_user, topic_mastery)
 
 
     db.commit()

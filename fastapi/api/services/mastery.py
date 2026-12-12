@@ -11,11 +11,27 @@ LEARNED_DAYS = 7
 ##
 
 # Half of a topic's mastery is how well its flashcards are remembered, and half is its quiz score.
+# A topic missing one of them is scored on the other alone, and one missing both on its lesson.
 def update_mastery(db, topic_mastery):
+    topic = topic_mastery.topic
+
     flashcard_ids = [
         flashcard.id
-        for flashcard in topic_mastery.topic.flashcards
+        for flashcard in topic.flashcards
     ]
+
+
+    if (not flashcard_ids and not topic.questions):
+        sections = topic.lesson_sections
+
+        if (sections):
+            topic_mastery.mastery = round(min(topic_mastery.lesson_sections_completed / len(sections), 1) * 100, 1)
+
+        else:
+            topic_mastery.mastery = 100.0 if topic_mastery.lesson_read else 0.0
+
+
+        return
 
 
     # A topic without flashcards is scored on its quiz alone.
@@ -42,5 +58,11 @@ def update_mastery(db, topic_mastery):
 
 
     memory = learned / len(flashcard_ids) * 100
+
+    if (not topic.questions):
+        topic_mastery.mastery = round(memory, 1)
+
+        return
+
 
     topic_mastery.mastery = round((memory + topic_mastery.quiz_mastery) / 2, 1)

@@ -38,6 +38,10 @@ class PromptRequest(BaseModel):
         max_length=100000
     )
 
+    include_lesson: bool = True
+    include_flashcards: bool = True
+    include_questions: bool = True
+
 
 class DocumentOrder(BaseModel):
     document_ids: list[int] = Field(max_length=1000)

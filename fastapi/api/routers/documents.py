@@ -5,19 +5,21 @@ from rq import Retry
 from job_queue import document_queue
 from worker.tasks import process_document, process_topic
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from openai import APITimeoutError
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.dialects.postgresql import insert
 
 from datetime import datetime, timezone
 
 from constants import MAX_DAILY_UPLOADS_FREE, MAX_DAILY_UPLOADS_PAID, MAX_DAILY_PROMPTS_FREE, MAX_DAILY_PROMPTS_PAID
 
 from database import get_db
-from models import Document, User, Topic, TopicMastery
+from models import Document, User, Topic, TopicMastery, StudyDay
 from schemas import PromptRequest, HelpPrompt, DocumentOrder
 from routers.auth import get_current_user
+from services.mastery import update_mastery
 from services.document_processing import UPLOAD_PATH, UnreadableDocumentError, extract_text, generate_help_response
 
 ##
@@ -89,6 +91,13 @@ def get_topics_and_document_mastery(current_user, document):
 
     return topics, document_mastery
 
+def check_includes(include_lesson, include_flashcards, include_questions):
+    if (not (include_lesson or include_flashcards or include_questions)):
+        raise HTTPException(
+            status_code=422,
+            detail="Choose at least one of lesson, flashcards or questions."
+        )
+
 def generate_topic_content(
     document_id: int,
     topic_id: int,
@@ -154,6 +163,48 @@ def generate_topic_content(
         )
     )
 
+def finish_lesson(db, current_user, topic_mastery):
+    first_time = not topic_mastery.lesson_read
+    topic_mastery.lesson_read = True
+
+    topic = topic_mastery.topic
+
+    # The lesson is the last step of a topic without flashcards or questions.
+    if (first_time and not topic.flashcards and not topic.questions):
+        complete_topic(db, current_user, topic_mastery)
+
+# Called once the topic's last included step is finished.
+def complete_topic(db, current_user, topic_mastery):
+    # Add a new streak day to the user. Model constraints ensure uniqueness so a check is not needed.
+    db.execute(
+        insert(StudyDay)
+        .values(
+            user_id=current_user.id,
+            day=datetime.now(timezone.utc).date()
+        )
+        .on_conflict_do_nothing()
+    )
+
+
+    next_topic_mastery = db.scalar(
+        select(TopicMastery)
+        .join(Topic)
+        .where(
+            TopicMastery.user_id == current_user.id,
+            Topic.document_id == topic_mastery.topic.document_id,
+            Topic.order_index == topic_mastery.topic.order_index + 1
+        )
+    )
+
+
+    if (next_topic_mastery and next_topic_mastery.status != "unlocked"):
+        next_topic_mastery.status = "unlocked"
+        next_topic = next_topic_mastery.topic
+
+        # Topics made before content was generated per topic already have theirs.
+        if (next_topic.content_status == "empty"):
+            generate_topic_content(next_topic.document_id, next_topic.id, current_user, db)
+
 ##
 
 @router.post(
@@ -173,13 +224,18 @@ def prompt(
             detail="You reached your daily upload limit."
         ) 
 
+    check_includes(user_prompt.include_lesson, user_prompt.include_flashcards, user_prompt.include_questions)
+
     text = user_prompt.user_prompt
     
     document = Document(
         user_id=current_user.id,
         original_filename="[Prompt]",
         text=text,
-        source="prompt"
+        source="prompt",
+        include_lesson=user_prompt.include_lesson,
+        include_flashcards=user_prompt.include_flashcards,
+        include_questions=user_prompt.include_questions
     )
 
     current_user.last_upload = datetime.now(timezone.utc)
@@ -213,9 +269,14 @@ def prompt(
 )
 def upload(
     file: UploadFile,
+    include_lesson: bool = Form(True),
+    include_flashcards: bool = Form(True),
+    include_questions: bool = Form(True),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    check_includes(include_lesson, include_flashcards, include_questions)
+
     if (not file.filename):
         raise HTTPException(
             status_code=400,
@@ -319,7 +380,10 @@ def upload(
     document = Document(
         user_id=current_user.id,
         original_filename=file.filename,
-        text=text
+        text=text,
+        include_lesson=include_lesson,
+        include_flashcards=include_flashcards,
+        include_questions=include_questions
     )
 
     current_user.last_upload = datetime.now(timezone.utc)
@@ -483,14 +547,20 @@ def get_lesson(
         )
     )
 
+    has_lesson = bool(topic.lesson or topic.lesson_sections)
+
     return {
         "name": topic.name,
         "lesson": topic.lesson,
         "lesson_sections": topic.lesson_sections,
+        "has_lesson": has_lesson,
         "has_flashcards": bool(topic.flashcards),
+        "has_questions": bool(topic.questions),
+
+        # A topic without a lesson starts at its flashcards or quiz.
         "read": (
-            topic_mastery is not None
-            and topic_mastery.lesson_read
+            not has_lesson
+            or (topic_mastery is not None and topic_mastery.lesson_read)
         ),
         "sections_completed": (
             topic_mastery.lesson_sections_completed
@@ -560,8 +630,10 @@ def answer_lesson(
     topic_mastery.lesson_sections_completed += 1 
 
     if topic_mastery.lesson_sections_completed == section_length:
-        topic_mastery.lesson_read = True
-    
+        finish_lesson(db, current_user, topic_mastery)
+
+    # A lesson-only topic's mastery is how far through the lesson the user is.
+    update_mastery(db, topic_mastery)
     db.commit()
 
 @router.post("/{document_id}/topics/{topic_id}/lesson/read")
@@ -592,7 +664,8 @@ def read_lesson(
         )
     
 
-    topic_mastery.lesson_read = True
+    finish_lesson(db, current_user, topic_mastery)
+    update_mastery(db, topic_mastery)
     db.commit()
 
 @router.delete("/{document_id}")
@@ -649,7 +722,7 @@ def help(
 
     topic = db.scalar(query)
 
-    if (topic is None or not topic.lesson):
+    if (topic is None):
         raise HTTPException(
             status_code=403,
             detail="Topic not found."
@@ -686,25 +759,25 @@ def help(
             sections = topic.lesson_sections
             index = request.lesson_section_index
 
+            # Without a section the learner is between steps, so the whole lesson is used.
             if index is None:
-                raise HTTPException(
-                    status_code=422,
-                    detail="Lesson section index is required."
+                context = "The lesson the learner has read:\n" + "\n\n".join(
+                    section["content"] for section in sections
                 )
 
-            if index >= len(sections):
+            elif index >= len(sections):
                 raise HTTPException(
                     status_code=422,
                     detail="Invalid lesson section."
                 )
 
-
-            question = sections[index]["question"]
-            context = (
-                "The lesson section the learner is reading:\n" 
-                + sections[index]["content"] 
-                + "\n\nAnd the current knowledge check is:\n"+ question["question"]
-            )
+            else:
+                question = sections[index]["question"]
+                context = (
+                    "The lesson section the learner is reading:\n"
+                    + sections[index]["content"]
+                    + "\n\nAnd the current knowledge check is:\n"+ question["question"]
+                )
 
     try:
         response = generate_help_response(request.user_prompt, context)

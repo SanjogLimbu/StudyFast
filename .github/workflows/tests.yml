@@ -32,6 +32,10 @@ jobs:
       GOOGLE_CLIENT_SECRET: test
       RESEND_API_KEY: test
       OPENAI_API_KEY: test
+      STRIPE_SECRET_KEY: test
+      STRIPE_PRICE_ID: test
+      STRIPE_WEBHOOK_SECRET: test
+      FRONTEND_URL: http://localhost:3000
 
     steps:
       - uses: actions/checkout@v4

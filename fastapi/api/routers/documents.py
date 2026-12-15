@@ -5,7 +5,7 @@ from rq import Retry
 from job_queue import document_queue
 from worker.tasks import process_document, process_topic
 
-from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile, status
 from openai import APITimeoutError
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, selectinload
@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from constants import MAX_DAILY_UPLOADS_FREE, MAX_DAILY_UPLOADS_PAID, MAX_DAILY_PROMPTS_FREE, MAX_DAILY_PROMPTS_PAID
 
 from database import get_db
-from models import Document, User, Topic, TopicMastery, StudyDay
+from models import Document, DocumentImage, User, Topic, TopicMastery, StudyDay
 from schemas import PromptRequest, HelpPrompt, DocumentOrder
 from routers.auth import get_current_user
 from services.mastery import update_mastery
@@ -366,7 +366,7 @@ def upload(
     # Reject files without readable text (e.g. scanned PDFs) before they are queued.
     # Only the text is kept, so the file is deleted either way.
     try:
-        text = extract_text(file_path)
+        text, images = extract_text(file_path)
 
     except UnreadableDocumentError as error:
         raise HTTPException(
@@ -383,7 +383,11 @@ def upload(
         text=text,
         include_lesson=include_lesson,
         include_flashcards=include_flashcards,
-        include_questions=include_questions
+        include_questions=include_questions,
+        images=[
+            DocumentImage(number=number, data=data)
+            for number, data in enumerate(images, start=1)
+        ]
     )
 
     current_user.last_upload = datetime.now(timezone.utc)
@@ -512,6 +516,38 @@ def get_document(
         "topics": topics,
         "mastery": document_mastery
     }
+
+@router.get("/{document_id}/images/{number}")
+def get_image(
+    document_id: int,
+    number: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    query = (
+        select(DocumentImage.data)
+        .join(Document)
+        .where(
+            DocumentImage.document_id == document_id,
+            DocumentImage.number == number,
+            Document.user_id == current_user.id
+        )
+    )
+
+    data = db.scalar(query)
+
+    if (data is None):
+        raise HTTPException(
+            status_code=404,
+            detail="Image not found."
+        )
+
+    # An image never changes, so the browser can keep it.
+    return Response(
+        content=data,
+        media_type="image/webp",
+        headers={"Cache-Control": "private, max-age=31536000, immutable"}
+    )
 
 @router.get("/{document_id}/topics/{topic_id}/lesson")
 def get_lesson(

@@ -2,7 +2,7 @@ from datetime import datetime
 from database import Base
 from datetime import date
 
-from sqlalchemy import Date, String, ForeignKey, DateTime, BigInteger, func, Text, JSON, Float, UniqueConstraint
+from sqlalchemy import Date, String, ForeignKey, DateTime, BigInteger, func, Text, JSON, Float, UniqueConstraint, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -84,6 +84,32 @@ class User(Base):
 
     subscription_status: Mapped[str | None] = mapped_column(
         String(32),
+        nullable=True
+    )
+
+    # Daily review reminder emails, which the user turns on from their account page.
+    review_emails: Mapped[bool] = mapped_column(
+        default=False,
+        server_default="false",
+        nullable=False
+    )
+
+    # An IANA name such as Europe/London, so reminders arrive in the user's evening.
+    timezone: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True
+    )
+
+    # The user's local date of the last reminder, so they get at most one a day.
+    last_review_email: Mapped[date | None] = mapped_column(
+        Date,
+        nullable=True
+    )
+
+    # Put in each reminder's unsubscribe link, which works without logging in.
+    email_token: Mapped[str | None] = mapped_column(
+        String(64),
+        unique=True,
         nullable=True
     )
 
@@ -264,6 +290,48 @@ class Document(Base):
         back_populates="document",
         cascade="all, delete-orphan",
         order_by="Topic.order_index"
+    )
+
+    # Document -< Many DocumentImage
+    images: Mapped[list["DocumentImage"]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan"
+    )
+
+# An image from an uploaded PDF, which lessons show as ![caption](image:number).
+class DocumentImage(Base):
+    __tablename__ = "document_images"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id",
+            "number",
+            name="document_image_number"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True
+    )
+
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id"),
+        nullable=False
+    )
+
+    # Matches the [image N] marker left in the document text.
+    number: Mapped[int] = mapped_column(
+        nullable=False
+    )
+
+    # WEBP bytes.
+    data: Mapped[bytes] = mapped_column(
+        LargeBinary,
+        nullable=False
+    )
+
+    document: Mapped["Document"] = relationship(
+        back_populates="images"
     )
 
 class Topic(Base):
@@ -517,6 +585,13 @@ class FlashcardProgress(Base):
     )
 
     fsrs_data: Mapped[str] = mapped_column(Text)
+
+    # Copied from fsrs_data so the daily review can find due cards without reading every card.
+    due: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        index=True,
+        nullable=False
+    )
 
     flashcard: Mapped["Flashcard"] = relationship(
         back_populates="flashcard_progress"

@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react"
-import Markdown, { type ExtraProps } from "react-markdown"
+import Markdown, { defaultUrlTransform, type ExtraProps } from "react-markdown"
 import { useState } from "react"
+import { useParams } from "next/navigation"
 
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
@@ -116,11 +117,37 @@ function CodeBlock({ node, children }: ComponentProps<"pre"> & ExtraProps) {
     )
 }
 
+// Rendered inside a paragraph, so it uses spans rather than a figure.
+function LessonImage({ src, alt }: ComponentProps<"img">) {
+    return (
+        <span className="my-2 flex flex-col items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- served by the API behind the login cookie */}
+            <img src={src} alt={alt ?? ""} className="max-h-96 max-w-full rounded-lg border border-border bg-white object-contain" />
+
+            {alt && (
+                <span className="text-sm text-foreground/60 text-center">
+                    {alt}
+                </span>
+            )}
+        </span>
+    )
+}
+
 //
 
 export function LessonMarkdown({ content }: { content: string }) {
+    const documentId = useParams<{ documentId: string }>()?.documentId
+
+    // ![caption](image:N) is an image from the learner's own PDF.
+    function urlTransform(url: string) {
+        const number = url.match(/^image:(\d+)$/)?.[1]
+
+        return number ? `/api/documents/${documentId}/images/${number}` : defaultUrlTransform(url)
+    }
+
     return (
         <Markdown
+            urlTransform={urlTransform}
             remarkPlugins={[
                 remarkGfm,
                 remarkMath,
@@ -130,7 +157,7 @@ export function LessonMarkdown({ content }: { content: string }) {
                 rehypeRuby,
                 rehypeKatex
             ]}
-            components={{ pre: CodeBlock }}
+            components={{ pre: CodeBlock, img: LessonImage }}
         >
             {escapeAnnotations(content)}
         </Markdown>

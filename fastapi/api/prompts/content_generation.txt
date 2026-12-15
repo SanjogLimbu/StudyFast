@@ -244,7 +244,8 @@ Keep paragraphs to one to three sentences where practical.
 
 Use prose to explain reasoning and lists to organize items.
 
-Do not use HTML, external links, or image references.
+Do not use HTML or external links. Only reference images
+as described under IMAGES FROM THE MATERIAL.
 
 Put commands, filenames, and inline code in backticks.
 
@@ -327,6 +328,31 @@ Place the graph immediately after the explanation it supports.
 Do not create arbitrary graphs for nonmathematical trends.
 
 Do not generate more than three graphs in one lesson.
+
+IMAGES FROM THE MATERIAL
+
+The material may contain markers such as [image 3], showing
+where an image appeared in the source. When an image is given
+to you, it follows its own [image N] label after the material.
+
+Show a given image in a lesson section when it helps the learner
+understand that section, such as a diagram, labelled figure,
+chart, or table. Skip images that are decorative, such as logos,
+photos of people, backgrounds, or slide templates, and images
+that do not match the section.
+
+Write the image on its own line as:
+
+![Short caption describing what it shows](image:3)
+
+Use the number from the image's label. Only reference images
+you were given. Never write the [image N] markers themselves.
+
+Place the image immediately after the explanation it supports,
+and refer to what it shows in the text.
+
+Show each image at most once, and no more than four images
+in one lesson. Never put images in flashcards or questions.
 
 BALANCING FLASHCARDS AND QUESTIONS
 

@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation"
 import ProgressBar from "@/components/progressBar"
 import ConfirmationPrompt from "@/components/confirmationPrompt"
 import NoticePrompt from "@/components/noticePrompt"
+import Link from "next/link"
+import { timeUntil } from "@/lib/review"
 
 //
 
@@ -14,6 +16,12 @@ type DocumentData = {
     title: string,
     status: string,
     mastery: number
+}
+
+type ReviewSummary = {
+    due: number,
+    minutes: number,
+    next_due: string | null
 }
 
 const ACCEPTED_FILES = ".pdf,.docx,.txt"
@@ -433,6 +441,59 @@ function Create(
 
 //
 
+// Due flashcards from every document, so remembered cards don't wait for their topic to be reopened.
+function DailyReview() {
+    const [summary, setSummary] = useState<ReviewSummary>()
+
+    useEffect(() => {
+        async function getSummary() {
+            try {
+                const response = await fetch("/api/review/summary", { credentials: "include" })
+
+                if (response.ok) {
+                    setSummary(await response.json())
+                }
+            }
+            catch {
+                // The review card is optional, so the documents still show without it.
+            }
+        }
+
+        getSummary()
+    }, [])
+
+    // Hidden until the user has studied a flashcard, as there is nothing to review before then.
+    if (!summary || (summary.due == 0 && !summary.next_due)) {
+        return null
+    }
+
+    return (
+        <div className="card mb-8 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex flex-col gap-1">
+                <span className="text-xs font-bold uppercase tracking-wider text-accent">
+                    Daily review
+                </span>
+
+                {summary.due > 0 ? (
+                    <span className="text-lg font-semibold">
+                        {summary.due} {summary.due == 1 ? "card" : "cards"} due · about {summary.minutes} min
+                    </span>
+                ) : (
+                    <span className="text-lg font-semibold">
+                        All caught up. Next card is due {timeUntil(summary.next_due!)}.
+                    </span>
+                )}
+            </div>
+
+            {summary.due > 0 && (
+                <Link href="/review" className="btn btn-primary w-full sm:w-40">
+                    Start review
+                </Link>
+            )}
+        </div>
+    )
+}
+
 export default function Home() {
     const router = useRouter()
 
@@ -672,6 +733,8 @@ export default function Home() {
                 />
             ) : (
                 <div className="w-full max-w-5xl mx-auto px-4 pt-28 pb-10">
+                    <DailyReview />
+
                     <h1 className="text-3xl font-extrabold mb-6">
                         Your documents
                     </h1>

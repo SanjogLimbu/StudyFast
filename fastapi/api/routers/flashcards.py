@@ -257,6 +257,7 @@ def review(
     )
 
     progress.fsrs_data = card.to_json()
+    progress.due = card.due
 
     topic_mastery = db.scalar(
         select(TopicMastery)

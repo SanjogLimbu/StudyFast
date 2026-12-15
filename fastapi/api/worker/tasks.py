@@ -3,7 +3,7 @@ import time
 from rq import Retry, get_current_job
 from database import SessionLocal
 from job_queue import document_queue
-from models import Document, Topic, Flashcard, Question, TopicMastery
+from models import Document, DocumentImage, Topic, Flashcard, Question, TopicMastery
 from services import document_processing
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, selectinload
@@ -188,6 +188,19 @@ def process_topic(topic_id: int):
         # Topics made before material was stored have none, so they use the whole document.
         material = topic.material or topic.document.text
         document = topic.document
+
+        # Only the images on this topic's pages are shown to the model.
+        numbers = document_processing.image_numbers(material)[:document_processing.MAX_TOPIC_IMAGES]
+        rows = db.execute(
+            select(DocumentImage.number, DocumentImage.data)
+            .where(
+                DocumentImage.document_id == document.id,
+                DocumentImage.number.in_(numbers)
+            )
+            .order_by(DocumentImage.number)
+        )
+        images = {number: data for number, data in rows}
+
         content = document_processing.generate_topic(
             material,
             topic.name,
@@ -195,7 +208,8 @@ def process_topic(topic_id: int):
             document.source,
             document.include_lesson,
             document.include_flashcards,
-            document.include_questions
+            document.include_questions,
+            images
         )
         add_topic_content(topic, content)
 

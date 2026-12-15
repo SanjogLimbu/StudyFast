@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { render } from "@react-email/components"
 import VerifyEmail from "@/components/emails/verifyEmail"
+import ReviewReminder from "@/components/emails/reviewReminder"
 
 //
 
@@ -15,6 +16,18 @@ async function exportEmails() {
     writeFileSync(
         `${OUTPUT_PATH}/verify_email.html`,
         await render(<VerifyEmail code="{{code}}" />)
+    )
+
+    writeFileSync(
+        `${OUTPUT_PATH}/review_reminder.html`,
+        await render(
+            <ReviewReminder
+                count="{{count}}"
+                minutes="{{minutes}}"
+                reviewUrl="{{review_url}}"
+                unsubscribeUrl="{{unsubscribe_url}}"
+            />
+        )
     )
 }
 

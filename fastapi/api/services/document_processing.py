@@ -1,8 +1,12 @@
 from pathlib import Path
 import re
+import io
 import json
-from .generation_schemas import * 
+import base64
+import hashlib
+from .generation_schemas import *
 
+from PIL import Image
 from pypdf import PdfReader
 from docx import Document as DocxDocument
 
@@ -18,6 +22,18 @@ MAX_TEXT_LENGTH = 1_000_000
 
 # Characters per numbered section (about a page), so each topic only stores and sends the sections it needs.
 SECTION_LENGTH = 3000
+
+# Images kept per document, and shown to the model per topic.
+MAX_IMAGES = 100
+MAX_TOPIC_IMAGES = 10
+
+MIN_IMAGE_SIDE = 100
+MIN_IMAGE_AREA = 200 * 200
+MAX_IMAGE_SIDE = 1024
+
+# Left in the text where a PDF image was, and written as ![caption](image:N) in a lesson.
+IMAGE_MARKER = re.compile(r"\[image (\d+)\]")
+IMAGE_REFERENCE = re.compile(r"!\[([^\]]*)\]\(image:(\d+)\)")
 
 PROMPTS_PATH = Path(__file__).resolve().parent.parent / "prompts"
 
@@ -74,19 +90,72 @@ def clean_text(text: str):
     return text.strip()
 
 
-def extract_pdf(file_path: Path) -> str:
+def shrink_image(image: Image.Image) -> bytes | None:
+    width, height = image.size
+
+    # Icons, bullets and logos are too small to teach anything.
+    if (min(width, height) < MIN_IMAGE_SIDE or width * height < MIN_IMAGE_AREA):
+        return None
+
+
+    if (image.mode not in ("RGB", "RGBA")):
+        image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+
+
+    image.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+    output = io.BytesIO()
+    image.save(output, "WEBP", quality=85)
+
+    return output.getvalue()
+
+
+# Each kept image leaves an [image N] marker after its page's text, so it stays with that page's section.
+def extract_pdf(file_path: Path) -> tuple[str, list[bytes]]:
     reader = PdfReader(file_path)
 
     pages = []
+    images = []
+    seen = set()
 
     for page in reader.pages:
-        text = page.extract_text()
+        text = page.extract_text() or ""
+
+        try:
+            page_images = list(page.images)
+
+        except Exception:
+            page_images = []
+
+
+        for page_image in page_images:
+            if (len(images) >= MAX_IMAGES):
+                break
+
+
+            # A broken image is skipped rather than failing the whole upload.
+            try:
+                data = shrink_image(page_image.image)
+
+            except Exception:
+                continue
+
+
+            digest = hashlib.sha256(data).digest() if data else None
+
+            if (data is None or digest in seen):
+                continue
+
+
+            seen.add(digest)
+            images.append(data)
+            text += f"\n[image {len(images)}]"
+
 
         if (text):
             pages.append(text)
 
 
-    return "\n".join(pages)
+    return "\n".join(pages), images
 
 
 def extract_docx(file_path: Path) -> str:
@@ -111,7 +180,8 @@ def extract_txt(file_path: Path) -> str:
     )
 
 
-def extract_text(file_path: Path) -> str:
+# Returns the text and, for a PDF, its images numbered from 1 in the order of their [image N] markers.
+def extract_text(file_path: Path) -> tuple[str, list[bytes]]:
     extension = file_path.suffix.lower()
     extractors = {
         ".pdf": extract_pdf,
@@ -126,7 +196,11 @@ def extract_text(file_path: Path) -> str:
 
 
     try:
-        text = extractors[extension](file_path)
+        if (extension == ".pdf"):
+            text, images = extract_pdf(file_path)
+
+        else:
+            text, images = extractors[extension](file_path), []
 
     except Exception as error:
         raise UnreadableDocumentError(
@@ -135,14 +209,22 @@ def extract_text(file_path: Path) -> str:
 
 
     # Scanned PDFs are only images, so they have no extractable text.
-    if (not text.strip()):
+    if (not IMAGE_MARKER.sub("", text).strip()):
         raise UnreadableDocumentError(
             "No readable text found in this file. Scanned PDFs are not supported."
         )
 
 
     # Clean the text to save on context window and speed up processing time.
-    return clean_text(text)[:MAX_TEXT_LENGTH]
+    text = clean_text(text)[:MAX_TEXT_LENGTH]
+
+    # Images whose markers were cut off with the text are never used.
+    kept = max((number for number in image_numbers(text) if number <= len(images)), default=0)
+
+    return text, images[:kept]
+
+def image_numbers(text: str) -> list[int]:
+    return [int(number) for number in IMAGE_MARKER.findall(text)]
 
 def topic_text_fields(content: dict) -> list[str]:
     texts = []
@@ -192,7 +274,27 @@ def split_into_sections(text: str) -> list[str]:
 
     return sections
 
-def generate(instructions, material: str, task: str, schema_name: str, schema: dict) -> dict:
+# Each image follows its [image N] label, so the model can match it to the marker in the material.
+def generate(instructions, material: str, task: str, schema_name: str, schema: dict, images: dict[int, bytes] | None = None) -> dict:
+    content = material
+
+    if (images):
+        content = [{"type": "input_text", "text": material}]
+
+        for number, data in images.items():
+            content += [
+                {
+                    "type": "input_text",
+                    "text": f"[image {number}]"
+                },
+                {
+                    "type": "input_image",
+                    "image_url": "data:image/webp;base64," + base64.b64encode(data).decode(),
+                    "detail": "low"
+                }
+            ]
+
+
     response = client.responses.create(
         model="gpt-5.6-luna",
 
@@ -201,7 +303,7 @@ def generate(instructions, material: str, task: str, schema_name: str, schema: d
         input=[
             {
                 "role": "user",
-                "content": material
+                "content": content
             },
             {
                 "role": "developer",
@@ -405,7 +507,15 @@ def topic_schema(include_lesson: bool, include_flashcards: bool, include_questio
         "required": keys
     }
 
-def generate_topic(material: str, topic: str, outline: str, source: str, include_lesson: bool = True, include_flashcards: bool = True, include_questions: bool = True) -> dict:
+# A lesson may only show images it was given, and never the bare markers from the material.
+def keep_given_images(text: str, images: dict[int, bytes]) -> str:
+    text = IMAGE_REFERENCE.sub(lambda match: match[0] if int(match[2]) in images else "", text)
+
+    return IMAGE_MARKER.sub("", text)
+
+def generate_topic(material: str, topic: str, outline: str, source: str, include_lesson: bool = True, include_flashcards: bool = True, include_questions: bool = True, images: dict[int, bytes] | None = None) -> dict:
+    images = images or {}
+
     chosen_prompt = TOPIC_TASK 
     chosen_instruct = content_generation
 
@@ -434,7 +544,7 @@ def generate_topic(material: str, topic: str, outline: str, source: str, include
 
 
     schema = topic_schema(include_lesson, include_flashcards, include_questions)
-    content = generate(chosen_instruct, material, task, "topic_content", schema)
+    content = generate(chosen_instruct, material, task, "topic_content", schema, images)
 
     for name in left_out:
         content[name] = []
@@ -444,7 +554,7 @@ def generate_topic(material: str, topic: str, outline: str, source: str, include
     reject_mixed_scripts(content)
 
     for section in content["lesson_sections"]:
-        section["content"] = quote_annotations(section["content"])
+        section["content"] = quote_annotations(keep_given_images(section["content"], images))
         section_question = section["question"]
         
         correct_answer = section_question["options"][

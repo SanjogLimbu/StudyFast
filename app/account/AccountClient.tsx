@@ -253,6 +253,102 @@ export function UpgradeToPro({
     )
 }
 
+// Off by default. Turning it on also saves the browser's timezone, so emails arrive in the evening.
+function ReviewReminders() {
+    const [enabled, setEnabled] = useState<boolean>()
+    const [saving, setSaving] = useState(false)
+    const [error, setError] = useState("")
+
+    useEffect(() => {
+        async function getReminders() {
+            try {
+                const response = await fetch("/api/review/reminders", { credentials: "include" })
+
+                if (response.ok) {
+                    setEnabled((await response.json()).enabled)
+                }
+            }
+            catch (error) {
+                console.error(error)
+            }
+        }
+
+        getReminders()
+    }, [])
+
+    async function toggle() {
+        setSaving(true)
+        setError("")
+
+        try {
+            const response = await fetch(
+                "/api/review/reminders",
+                {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    credentials: "include",
+                    body: JSON.stringify({
+                        enabled: !enabled,
+                        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+                    })
+                }
+            )
+
+            if (response.ok) {
+                setEnabled((await response.json()).enabled)
+            }
+            else {
+                setError("Unable to save your reminder setting.")
+            }
+        }
+        catch {
+            setError("A network error occured.")
+        }
+
+        setSaving(false)
+    }
+
+    return (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
+            <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold">
+                    Review reminders
+                </h3>
+
+                <p className="text-sm text-muted-foreground">
+                    An email at 6pm when flashcards are due and you haven&apos;t studied that day.
+                </p>
+
+                {error && (
+                    <p role="alert" className="text-sm text-red-500">
+                        {error}
+                    </p>
+                )}
+            </div>
+
+            <button
+                type="button"
+                role="switch"
+                aria-checked={enabled ?? false}
+                aria-label="Review reminders"
+                disabled={enabled === undefined || saving}
+                onClick={toggle}
+                className={`
+                    relative shrink-0 w-12 h-7 rounded-full transition-colors cursor-pointer disabled:opacity-50
+                    ${enabled ? "bg-primary" : "bg-border"}
+                `}
+            >
+                <span className={`
+                    absolute top-1 left-1 w-5 h-5 rounded-full bg-white transition-transform
+                    ${enabled ? "translate-x-5" : ""}
+                `} />
+            </button>
+        </div>
+    )
+}
+
 //
 
 export default function Account({
@@ -578,6 +674,8 @@ export default function Account({
                             </button>
                         )}
                     </div>
+
+                    <ReviewReminders />
 
                     {/* Account Actions */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">

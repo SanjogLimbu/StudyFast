@@ -28,6 +28,13 @@ class ReviewRequest(BaseModel):
     response: Literal["again", "good"]
 
 
+class ReminderSettings(BaseModel):
+    enabled: bool
+
+    # The browser's IANA timezone, needed only when turning reminders on.
+    timezone: str = Field(default="UTC", max_length=64)
+
+
 class UserAnswer(BaseModel):
     user_answer: str
 

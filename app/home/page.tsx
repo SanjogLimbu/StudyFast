@@ -24,7 +24,7 @@ type ReviewSummary = {
     next_due: string | null
 }
 
-const ACCEPTED_FILES = ".pdf,.docx,.txt"
+const ACCEPTED_FILES = ".pdf,.docx,.pptx,.txt"
 
 type Includes = {
     lesson: boolean,
@@ -188,7 +188,7 @@ function EmptyUpload(
                         </p>
 
                         <p className="text-accent text-sm">
-                            PDF, DOCX, or TXT
+                            PDF, DOCX, PPTX, or TXT
                         </p>
                     </>
                 )}

@@ -9,6 +9,8 @@ from .generation_schemas import *
 from PIL import Image
 from pypdf import PdfReader
 from docx import Document as DocxDocument
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 from openai import OpenAI
 
@@ -109,6 +111,32 @@ def shrink_image(image: Image.Image) -> bytes | None:
     return output.getvalue()
 
 
+# Adds the image unless it is too small, broken or a repeat, and returns its marker or "".
+def keep_image(image: Image.Image, images: list[bytes], seen: set) -> str:
+    if (len(images) >= MAX_IMAGES):
+        return ""
+
+
+    # A broken image is skipped rather than failing the whole upload.
+    try:
+        data = shrink_image(image)
+
+    except Exception:
+        return ""
+
+
+    digest = hashlib.sha256(data).digest() if data else None
+
+    if (data is None or digest in seen):
+        return ""
+
+
+    seen.add(digest)
+    images.append(data)
+
+    return f"\n[image {len(images)}]"
+
+
 # Each kept image leaves an [image N] marker after its page's text, so it stays with that page's section.
 def extract_pdf(file_path: Path) -> tuple[str, list[bytes]]:
     reader = PdfReader(file_path)
@@ -128,27 +156,11 @@ def extract_pdf(file_path: Path) -> tuple[str, list[bytes]]:
 
 
         for page_image in page_images:
-            if (len(images) >= MAX_IMAGES):
-                break
-
-
-            # A broken image is skipped rather than failing the whole upload.
             try:
-                data = shrink_image(page_image.image)
+                text += keep_image(page_image.image, images, seen)
 
             except Exception:
                 continue
-
-
-            digest = hashlib.sha256(data).digest() if data else None
-
-            if (data is None or digest in seen):
-                continue
-
-
-            seen.add(digest)
-            images.append(data)
-            text += f"\n[image {len(images)}]"
 
 
         if (text):
@@ -173,6 +185,54 @@ def extract_docx(file_path: Path) -> str:
     return "\n".join(paragraphs)
 
 
+# Slides keep their text, tables, speaker notes and pictures, like a PDF page.
+def extract_pptx(file_path: Path) -> tuple[str, list[bytes]]:
+    presentation = Presentation(file_path)
+
+    slides = []
+    images = []
+    seen = set()
+
+    def read_shapes(shapes, lines):
+        for shape in shapes:
+            if (shape.shape_type == MSO_SHAPE_TYPE.GROUP):
+                read_shapes(shape.shapes, lines)
+
+            elif (shape.shape_type == MSO_SHAPE_TYPE.PICTURE):
+                try:
+                    marker = keep_image(Image.open(io.BytesIO(shape.image.blob)), images, seen)
+
+                except Exception:
+                    marker = ""
+
+                if (marker):
+                    lines.append(marker.strip())
+
+            elif (shape.has_text_frame):
+                lines.append(shape.text_frame.text)
+
+            elif (shape.has_table):
+                for row in shape.table.rows:
+                    lines.append(" | ".join(cell.text for cell in row.cells))
+
+
+    for slide in presentation.slides:
+        lines = []
+        read_shapes(slide.shapes, lines)
+
+        if (slide.has_notes_slide):
+            lines.append(slide.notes_slide.notes_text_frame.text)
+
+
+        text = "\n".join(line.strip() for line in lines if line.strip())
+
+        if (text):
+            slides.append(text)
+
+
+    return "\n\n".join(slides), images
+
+
 def extract_txt(file_path: Path) -> str:
     return file_path.read_text(
         encoding="utf-8",
@@ -180,12 +240,13 @@ def extract_txt(file_path: Path) -> str:
     )
 
 
-# Returns the text and, for a PDF, its images numbered from 1 in the order of their [image N] markers.
+# Returns the text and, for a PDF or PowerPoint, its images numbered from 1 in the order of their [image N] markers.
 def extract_text(file_path: Path) -> tuple[str, list[bytes]]:
     extension = file_path.suffix.lower()
     extractors = {
         ".pdf": extract_pdf,
         ".docx": extract_docx,
+        ".pptx": extract_pptx,
         ".txt": extract_txt
     }
 
@@ -196,8 +257,8 @@ def extract_text(file_path: Path) -> tuple[str, list[bytes]]:
 
 
     try:
-        if (extension == ".pdf"):
-            text, images = extract_pdf(file_path)
+        if (extension in (".pdf", ".pptx")):
+            text, images = extractors[extension](file_path)
 
         else:
             text, images = extractors[extension](file_path), []
@@ -211,7 +272,7 @@ def extract_text(file_path: Path) -> tuple[str, list[bytes]]:
     # Scanned PDFs are only images, so they have no extractable text.
     if (not IMAGE_MARKER.sub("", text).strip()):
         raise UnreadableDocumentError(
-            "No readable text found in this file. Scanned PDFs are not supported."
+            "No readable text found in this file. Scanned PDFs and image-only slides are not supported."
         )
 
 

@@ -133,9 +133,15 @@ export default function Home() {
                     className={`input ${passwordError != "" ? "input-error" : ""}`}
                 />
 
-                <p className="text-xs text-danger min-h-4">
-                  {passwordError}
-                </p>
+                <div className="flex justify-between gap-3 min-h-4">
+                  <p className="text-xs text-danger">
+                    {passwordError}
+                  </p>
+
+                  <Link href="/forgot-password" className="text-xs font-bold text-primary hover:underline shrink-0">
+                    Forgot password?
+                  </Link>
+                </div>
             </div>
 
             <button

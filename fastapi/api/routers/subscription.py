@@ -68,6 +68,25 @@ def checkout(
         "url": session.url
     }
 
+@router.post("/portal")
+def portal(
+    current_user: User = Depends(get_current_user),
+):
+    if not current_user.stripe_customer_id:
+        raise HTTPException(
+            status_code=400,
+            detail="You don't have a subscription to manage"
+        )
+
+    session = stripe.billing_portal.Session.create(
+        customer=current_user.stripe_customer_id,
+        return_url=f"{FRONTEND_URL}/account"
+    )
+
+    return {
+        "url": session.url
+    }
+
 @router.post("/webhook")
 async def webhook(
     request: Request,

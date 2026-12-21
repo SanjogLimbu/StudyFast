@@ -4,6 +4,7 @@ import { Body, Container, Head, Heading, Html, Preview, Section, Text } from "@r
 
 type Props = {
     code: string
+    reset?: boolean
 }
 
 // Email clients don't support CSS variables, so the theme colors from globals.css are repeated here.
@@ -17,14 +18,15 @@ const SURFACE = "#ffffff"
 //
 
 export default function VerifyEmail({
-    code
+    code,
+    reset = false
 }: Props) {
     return (
         <Html lang="en">
             <Head />
 
             <Preview>
-                {`Your StudyFast verification code is ${code}`}
+                {`Your StudyFast ${reset ? "password reset" : "verification"} code is ${code}`}
             </Preview>
 
             <Body
@@ -49,11 +51,13 @@ export default function VerifyEmail({
                         }}
                     >
                         <Heading as="h1" style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
-                            Verify your email
+                            {reset ? "Reset your password" : "Verify your email"}
                         </Heading>
 
                         <Text style={{ margin: "12px 0 24px", fontSize: 15, lineHeight: "24px", color: ACCENT }}>
-                            Enter this code on the sign up page to finish creating your account. It will expire in 30 minutes.
+                            {reset
+                                ? "Enter this code on the password reset page to choose a new password. It will expire in 30 minutes."
+                                : "Enter this code on the sign up page to finish creating your account. It will expire in 30 minutes."}
                         </Text>
 
                         <Text
@@ -75,7 +79,9 @@ export default function VerifyEmail({
                     </Section>
 
                     <Text style={{ margin: "20px 0 0", fontSize: 13, lineHeight: "20px", color: ACCENT, textAlign: "center" }}>
-                        If you didn&apos;t try to create a StudyFast account, you can ignore this email.
+                        {reset
+                            ? "If you didn't ask to reset your password, you can ignore this email."
+                            : "If you didn't try to create a StudyFast account, you can ignore this email."}
                     </Text>
                 </Container>
             </Body>

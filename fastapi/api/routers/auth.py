@@ -42,6 +42,7 @@ resend.api_key = os.environ["RESEND_API_KEY"]
 
 # Exported from components/emails/verifyEmail.tsx with `npm run emails`.
 VERIFY_EMAIL_HTML = (Path(__file__).resolve().parent.parent / "emails" / "verify_email.html").read_text(encoding="utf-8")
+RESET_PASSWORD_HTML = (Path(__file__).resolve().parent.parent / "emails" / "reset_password.html").read_text(encoding="utf-8")
 
 ##
 
@@ -106,7 +107,7 @@ def start_session(response: Response, user_id: int, db: Session):
     )
 
 
-def send_verification_code(user: User, db: Session):
+def send_verification_code(user: User, db: Session, reset: bool = False):
     code = "".join(secrets.choice(CODE_CHARACTERS) for _ in range(8))
     token_hash = hash_session_token(code)
     now = datetime.now(timezone.utc)
@@ -123,6 +124,7 @@ def send_verification_code(user: User, db: Session):
         last_token.token_hash = token_hash
         last_token.created_at = now
         last_token.expires_at = now + timedelta(minutes=30)
+        last_token.used_at = None
 
     else:
         db.add(
@@ -140,8 +142,8 @@ def send_verification_code(user: User, db: Session):
     params: resend.Emails.SendParams = {
         "from": "StudyFast <onboarding@studyfast.now>",
         "to": user.email,
-        "subject": "Your StudyFast verification code",
-        "html": VERIFY_EMAIL_HTML.replace("{{code}}", code)
+        "subject": "Your StudyFast password reset code" if reset else "Your StudyFast verification code",
+        "html": (RESET_PASSWORD_HTML if reset else VERIFY_EMAIL_HTML).replace("{{code}}", code)
     }
 
     resend.Emails.send(params)
@@ -410,6 +412,72 @@ def login(
 
 
     start_session(response, existing_user.id, db)
+
+
+@router.post("/forgot-password")
+@limiter.limit("3/minute")
+def forgot_password(
+    request: Request,
+    data: RegisterRequest,
+    db: Session = Depends(get_db)
+):
+    user = db.scalar(
+        select(User)
+        .where(User.email == data.email.lower().strip())
+    )
+
+    # Unverified accounts finish sign up instead. The response is the same either way.
+    if (user and user.email_verified):
+        send_verification_code(user, db, reset=True)
+
+
+@router.post("/reset-password")
+@limiter.limit("3/minute")
+def reset_password(
+    request: Request,
+    data: VerifyEmailRequest,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    existing_token = db.scalar(
+        select(EmailVerificationToken)
+        .where(EmailVerificationToken.token_hash == hash_session_token(data.code))
+    )
+
+    now = datetime.now(timezone.utc)
+
+    if (not existing_token):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Incorrect code."
+        )
+
+    elif (existing_token.used_at or now >= existing_token.expires_at):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Code has expired."
+        )
+
+
+    user = db.get(User, existing_token.user_id)
+
+    if (not user or not user.email_verified):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Incorrect code."
+        )
+
+
+    existing_token.used_at = now
+    user.password_hash = hash_password(data.password)
+
+    # Signs out every other device, in case the old password was stolen.
+    db.execute(
+        delete(LoginSession)
+        .where(LoginSession.user_id == user.id)
+    )
+
+    start_session(response, user.id, db)
 
 
 @router.get("/account")

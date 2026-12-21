@@ -19,6 +19,11 @@ async function exportEmails() {
     )
 
     writeFileSync(
+        `${OUTPUT_PATH}/reset_password.html`,
+        await render(<VerifyEmail code="{{code}}" reset />)
+    )
+
+    writeFileSync(
         `${OUTPUT_PATH}/review_reminder.html`,
         await render(
             <ReviewReminder

@@ -31,7 +31,7 @@ router = APIRouter(
 
 MIN_FILE_SIZE = 1 * 1024 # 1 KB
 MAX_FILE_SIZE = MIN_FILE_SIZE * 1024 * 35  # 35 MB
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt"}
+ALLOWED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".txt"}
 
 ##
 

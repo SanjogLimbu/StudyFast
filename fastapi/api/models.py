@@ -298,6 +298,19 @@ class Document(Base):
         cascade="all, delete-orphan"
     )
 
+    # Document -< Many Unit. Documents made before units existed have none.
+    units: Mapped[list["Unit"]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        order_by="Unit.order_index"
+    )
+
+    # Document -< Many MockTest
+    mock_tests: Mapped[list["MockTest"]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan"
+    )
+
 # An image from an uploaded PDF, which lessons show as ![caption](image:number).
 class DocumentImage(Base):
     __tablename__ = "document_images"
@@ -332,6 +345,38 @@ class DocumentImage(Base):
 
     document: Mapped["Document"] = relationship(
         back_populates="images"
+    )
+
+# A group of related topics next to each other in the course, which can end with a checkpoint test.
+class Unit(Base):
+    __tablename__ = "units"
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True
+    )
+
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id"),
+        nullable=False
+    )
+
+    name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    order_index: Mapped[int] = mapped_column(
+        nullable=False
+    )
+
+    document: Mapped["Document"] = relationship(
+        back_populates="units"
+    )
+
+    # Unit -< Many Topic
+    topics: Mapped[list["Topic"]] = relationship(
+        back_populates="unit",
+        order_by="Topic.order_index"
     )
 
 class Topic(Base):
@@ -381,7 +426,16 @@ class Topic(Base):
         deferred=True
     )
 
+    unit_id: Mapped[int | None] = mapped_column(
+        ForeignKey("units.id"),
+        nullable=True
+    )
+
     document: Mapped["Document"] = relationship(
+        back_populates="topics"
+    )
+
+    unit: Mapped["Unit | None"] = relationship(
         back_populates="topics"
     )
 
@@ -641,3 +695,66 @@ class Question(Base):
         back_populates="questions"
     )
 
+# A checkpoint test on one unit, or the final exam on the whole document when unit_id is None.
+class MockTest(Base):
+    __tablename__ = "mock_tests"
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=False
+    )
+
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id"),
+        index=True,
+        nullable=False
+    )
+
+    unit_id: Mapped[int | None] = mapped_column(
+        ForeignKey("units.id"),
+        nullable=True
+    )
+
+    question_ids: Mapped[list[int]] = mapped_column(
+        JSON,
+        nullable=False
+    )
+
+    # Question id (as a string, since JSON keys are strings) to the chosen option.
+    answers: Mapped[dict] = mapped_column(
+        JSONB,
+        default=dict,
+        server_default="{}",
+        nullable=False
+    )
+
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False
+    )
+
+    time_limit_seconds: Mapped[int] = mapped_column(
+        nullable=False
+    )
+
+    submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
+    # Percentage, set on submit.
+    score: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True
+    )
+
+    document: Mapped["Document"] = relationship(
+        back_populates="mock_tests"
+    )
+
+    unit: Mapped["Unit | None"] = relationship()

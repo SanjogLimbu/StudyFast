@@ -6,7 +6,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from rate_limiter import limiter
 
-from routers import auth, documents, flashcards, questions, review, subscription
+from routers import auth, documents, flashcards, mock_tests, questions, review, subscription
 
 ##
 
@@ -69,6 +69,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(documents.router)
 app.include_router(flashcards.router)
+app.include_router(mock_tests.router)
 app.include_router(questions.router)
 app.include_router(review.router)
 app.include_router(subscription.router)

@@ -81,3 +81,14 @@ class HelpPrompt(BaseModel):
         ge=0
     )
 
+
+class StartMockTest(BaseModel):
+    document_id: int
+
+    # None starts the final exam.
+    unit_id: int | None = None
+
+
+class MockTestAnswer(BaseModel):
+    question_id: int
+    answer: str = Field(max_length=1000)

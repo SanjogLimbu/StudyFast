@@ -25,6 +25,9 @@ MAX_TEXT_LENGTH = 1_000_000
 # Characters per numbered section (about a page), so each topic only stores and sends the sections it needs.
 SECTION_LENGTH = 3000
 
+# Topics kept per course, as the outline schema can't limit topics across units.
+MAX_TOPICS = 100
+
 # Images kept per document, and shown to the model per topic.
 MAX_IMAGES = 100
 MAX_TOPIC_IMAGES = 10
@@ -385,18 +388,38 @@ def generate(instructions, material: str, task: str, schema_name: str, schema: d
 
     return json.loads(response.output_text)
 
+# Keeps the first MAX_TOPICS topics, dropping units left empty, and gives each topic its material.
+def capped_units(units: list[dict], topic_material) -> list[dict]:
+    capped = []
+    count = 0
+
+    for unit in units:
+        topics = []
+
+        for topic in unit["topics"][:MAX_TOPICS - count]:
+            topics.append({
+                "name": topic["name"],
+                "material": topic_material(topic)
+            })
+
+
+        count += len(topics)
+
+        if (topics):
+            capped.append({
+                "name": unit["name"],
+                "topics": topics
+            })
+
+
+    return capped
+
 def generate_outline_from_prompt(prompt: str) -> dict:
     outline = generate(content_generation_PROMPT, prompt, OUTLINE_TASK_PROMPT, "course_outline", OUTLINE_SCHEMA_PROMPT)
 
     return {
         "title": outline["title"],
-        "topics": [
-            {
-                "name": topic["name"],
-                "material": prompt
-            }
-            for topic in outline["topics"]
-        ]
+        "units": capped_units(outline["units"], lambda topic: prompt)
     }
 
 def generate_outline(text: str) -> dict:
@@ -414,9 +437,8 @@ def generate_outline(text: str) -> dict:
     )
 
     outline = generate(content_generation, numbered_material, OUTLINE_TASK, "course_outline", OUTLINE_SCHEMA)
-    topics = []
 
-    for topic in outline["topics"]:
+    def topic_material(topic):
         # Ignore section ids that don't exist, and fall back to the whole text if none are left.
         ids = []
 
@@ -440,15 +462,12 @@ def generate_outline(text: str) -> dict:
             material = text
 
 
-        topics.append({
-            "name": topic["name"],
-            "material": material
-        })
+        return material
 
 
     return {
         "title": outline["title"],
-        "topics": topics
+        "units": capped_units(outline["units"], topic_material)
     }
 
 def without_spaces(text: str) -> str:

@@ -16,10 +16,11 @@ from datetime import datetime, timezone
 from constants import MAX_DAILY_UPLOADS_FREE, MAX_DAILY_UPLOADS_PAID, MAX_DAILY_PROMPTS_FREE, MAX_DAILY_PROMPTS_PAID
 
 from database import get_db
-from models import Document, DocumentImage, User, Topic, TopicMastery, StudyDay
+from models import Document, DocumentImage, MockTest, User, Topic, TopicMastery, StudyDay
 from schemas import PromptRequest, HelpPrompt, DocumentOrder
 from routers.auth import get_current_user
 from services.mastery import update_mastery
+from services.mock_tests import checkpoint_units, has_final_exam, is_open, unit_topics
 from services.document_processing import UPLOAD_PATH, UnreadableDocumentError, extract_text, generate_help_response
 
 ##
@@ -493,7 +494,8 @@ def get_document(
         select(Document)
         .options(
             selectinload(Document.topics)
-            .selectinload(Topic.mastery_records)
+            .selectinload(Topic.mastery_records),
+            selectinload(Document.units)
         )
         .where(
             Document.user_id == current_user.id,
@@ -511,10 +513,45 @@ def get_document(
 
     topics, document_mastery = get_topics_and_document_mastery(current_user, document)
 
+    # Best submitted score for each checkpoint, under None for the final exam.
+    best_scores = dict(db.execute(
+        select(MockTest.unit_id, func.max(MockTest.score))
+        .where(
+            MockTest.user_id == current_user.id,
+            MockTest.document_id == document.id
+        )
+        .group_by(MockTest.unit_id)
+    ).all())
+
+    checkpoints = []
+
+    for unit in checkpoint_units(document):
+        unit_topic_list = unit_topics(document, unit)
+
+        checkpoints.append({
+            "unit_id": unit.id,
+            "name": unit.name,
+            "after_topic_id": unit_topic_list[-1].id,
+            "open": is_open(unit_topic_list, current_user.id),
+            "best_score": best_scores.get(unit.id)
+        })
+
+
+    final_exam = None
+
+    if (has_final_exam(document)):
+        final_exam = {
+            "open": is_open(document.topics, current_user.id),
+            "best_score": best_scores.get(None)
+        }
+
+
     return {
         "title": document.title,
         "topics": topics,
-        "mastery": document_mastery
+        "mastery": document_mastery,
+        "checkpoints": checkpoints,
+        "final_exam": final_exam
     }
 
 @router.get("/{document_id}/images/{number}")

@@ -1,6 +1,8 @@
 type Props = {
     message: string
     yesText?: string
+    noText?: string
+    danger?: boolean
     onYes: () => void
     onNo: () => void
 }
@@ -10,6 +12,8 @@ type Props = {
 export default function ConfirmationPrompt({
     message,
     yesText = "Delete",
+    noText = "Cancel",
+    danger = true,
     onYes,
     onNo
 }: Props) {
@@ -28,10 +32,10 @@ export default function ConfirmationPrompt({
 
                 <div className="flex gap-3">
                     <button onClick={onNo} className="btn btn-ghost flex-1">
-                        Cancel
+                        {noText}
                     </button>
 
-                    <button onClick={onYes} className="btn btn-danger flex-1">
+                    <button onClick={onYes} className={`btn ${danger ? "btn-danger" : "btn-primary"} flex-1`}>
                         {yesText}
                     </button>
                 </div>

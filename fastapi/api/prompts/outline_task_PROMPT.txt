@@ -1,6 +1,6 @@
-Generate only the course title and the ordered list of topics.
+Generate only the course title and the ordered list of topics, grouped into units.
 The message above is the learner's request. Plan the whole course from it.
-If the request is rejected, the title is "Rejected" and the list of topics is empty.
+If the request is rejected, the title is "Rejected" and the list of units is empty.
 Otherwise, generate between 5 and 100 topics, sized to the scope of the request.
 A full beginner-to-advanced course on a broad subject should use all 100, or
 very close to it.
@@ -10,3 +10,7 @@ topic for about every 10 items.
 The lesson, flashcards, and questions for each topic are generated separately, from
 only the topic name and this outline, so make each topic name specific enough to
 show what the topic covers.
+Group the topics into units of closely related topics, in course order, so each
+unit's topics are next to each other. A unit should have 5 to 8 topics; do not make
+units smaller than 5 topics unless the whole course has fewer than 5. Name each unit
+after what its topics have in common. The learner takes a test on each unit.

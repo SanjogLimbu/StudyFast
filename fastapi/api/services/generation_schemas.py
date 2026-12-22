@@ -1,4 +1,28 @@
-# Rejected material has the title "Rejected" and no topics, so topics has no minimum.
+# Wraps a list of topics in units of related topics, which are listed in course order.
+def units_schema(topic_schema: dict) -> dict:
+    return {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "topics": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": topic_schema
+                }
+            },
+            "required": [
+                "name",
+                "topics"
+            ],
+            "additionalProperties": False
+        }
+    }
+
+# Rejected material has the title "Rejected" and no units, so units has no minimum.
 OUTLINE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -6,40 +30,36 @@ OUTLINE_SCHEMA = {
             "type": "string",
             "maxLength": 100
         },
-        "topics": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-                "type": "object",
-                "properties": {
-                    "name": {
-                        "type": "string"
-                    },
-                    "sections": {
-                        "type": "array",
-                        "minItems": 1,
-                        "items": {
-                            "type": "integer"
-                        }
-                    }
+        "units": units_schema({
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
                 },
-                "required": [
-                    "name",
-                    "sections"
-                ],
-                "additionalProperties": False
-            }
-        }
+                "sections": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "required": [
+                "name",
+                "sections"
+            ],
+            "additionalProperties": False
+        })
     },
     "required": [
         "title",
-        "topics"
+        "units"
     ],
     "additionalProperties": False
 }
 
 # Outline of a course generated from a prompt, which has no document sections to display.
-# A rejected prompt has the title "Rejected" and no topics, so topics has no minimum.
+# A rejected prompt has the title "Rejected" and no units, so units has no minimum.
 OUTLINE_SCHEMA_PROMPT = {
     "type": "object",
     "properties": {
@@ -47,26 +67,22 @@ OUTLINE_SCHEMA_PROMPT = {
             "type": "string",
             "maxLength": 100
         },
-        "topics": {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-                "type": "object",
-                "properties": {
-                    "name": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "name"
-                ],
-                "additionalProperties": False
-            }
-        }
+        "units": units_schema({
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "name"
+            ],
+            "additionalProperties": False
+        })
     },
     "required": [
         "title",
-        "topics"
+        "units"
     ],
     "additionalProperties": False
 }
